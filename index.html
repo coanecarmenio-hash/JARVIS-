@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>J.A.R.V.I.S. Core</title>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Roboto, sans-serif; }
+    body {
+      margin: 0; background: #050a14; color: #e0f7fa;
+      display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+    }
+    header {
+      padding: 16px; text-align: center; background: #091326;
+      border-bottom: 1px solid #00e5ff44; letter-spacing: 3px; font-weight: bold; color: #00e5ff;
+    }
+    #auth-box {
+      margin: auto; width: 90%; max-width: 380px; background: #091326;
+      padding: 24px; border-radius: 12px; border: 1px solid #00e5ff55; text-align: center;
+    }
+    input {
+      width: 100%; padding: 12px; margin: 8px 0; border-radius: 8px;
+      border: 1px solid #00e5ff55; background: #040811; color: #fff; font-size: 16px;
+    }
+    button {
+      width: 100%; padding: 12px; margin-top: 10px; border: none; border-radius: 8px;
+      background: #00e5ff; color: #040811; font-weight: bold; font-size: 16px; cursor: pointer;
+    }
+    button.sec { background: transparent; border: 1px solid #00e5ff; color: #00e5ff; }
+    #chat-container { display: none; flex-direction: column; flex: 1; overflow: hidden; }
+    #mensagens {
+      flex: 1; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
+    }
+    .msg { max-width: 82%; padding: 12px 16px; border-radius: 14px; line-height: 1.4; font-size: 15px; }
+    .user { align-self: flex-end; background: #006064; color: #fff; }
+    .jarvis { align-self: flex-start; background: #0d1d3a; border: 1px solid #00e5ff44; }
+    #controles {
+      display: flex; gap: 8px; padding: 12px; background: #091326; border-top: 1px solid #00e5ff44;
+    }
+    #texto-input { margin: 0; flex: 1; }
+    #btn-enviar, #btn-mic { width: auto; margin: 0; padding: 0 18px; }
+    #btn-mic.ouvindo { background: #ff1744; color: #fff; }
+  </style>
+</head>
+<body>
+  <header>J.A.R.V.I.S.</header>
+
+  <div id="auth-box">
+    <h3>Acesso ao Sistema</h3>
+    <input type="text" id="user_id" placeholder="Nome de utilizador" />
+    <input type="password" id="password" placeholder="Palavra-passe" />
+    <button onclick="autenticar('/api/login')">Entrar</button>
+    <button class="sec" onclick="autenticar('/api/registar')">Criar Conta (Teste 24h)</button>
+    <p id="auth-msg" style="color:#ff5252; font-size:14px;"></p>
+  </div>
+
+  <div id="chat-container">
+    <div id="mensagens"></div>
+    <div id="controles">
+      <input type="text" id="texto-input" placeholder="Fale ou escreva ao JARVIS..." onkeypress="if(event.key==='Enter') enviarMensagem()" />
+      <button id="btn-mic" onclick="alternarVoz()">🎤</button>
+      <button id="btn-enviar" onclick="enviarMensagem()">Enviar</button>
+    </div>
+  </div>
+
+  <script>
+    let ws = null;
+    let userIdAtual = "";
+
+    async function autenticar(rota) {
+      const user_id = document.getElementById("user_id").value.trim();
+      const password = document.getElementById("password").value;
+      const msgEl = document.getElementById("auth-msg");
+      msgEl.innerText = "A processar...";
+
+      try {
+        const res = await fetch(rota, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user_id, password, termos_aceites: true })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          msgEl.innerText = data.detail || "Erro de autenticação.";
+          return;
+        }
+        userIdAtual = user_id.toLowerCase();
+        document.getElementById("auth-box").style.display = "none";
+        document.getElementById("chat-container").style.display = "flex";
+        iniciarWebSocket();
+      } catch (e) {
+        msgEl.innerText = "Erro de ligação ao servidor.";
+      }
+    }
+
+    function iniciarWebSocket() {
+      const protocolo = window.location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${protocolo}//${window.location.host}/ws/${userIdAtual}`);
+
+      ws.onopen = () => adicionarMensagem("jarvis", "Sistemas online, Senhor. Em que posso ajudar?");
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        adicionarMensagem("jarvis", data.texto);
+        if (data.audio) {
+          const audio = new Audio("data:audio/mp3;base64," + data.audio);
+          audio.play().catch(() => {});
+        }
+      };
+      ws.onclose = () => adicionarMensagem("jarvis", "Ligação encerrada. A tentar reconectar...");
+    }
+
+    function adicionarMensagem(remetente, texto) {
+      const box = document.getElementById("mensagens");
+      const div = document.createElement("div");
+      div.className = "msg " + remetente;
+      div.innerText = texto;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function enviarMensagem() {
+      const input = document.getElementById("texto-input");
+      const texto = input.value.trim();
+      if (!texto || !ws || ws.readyState !== WebSocket.OPEN) return;
+      adicionarMensagem("user", texto);
+      ws.send(JSON.stringify({ texto }));
+      input.value = "";
+    }
+
+    function alternarVoz() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        alert("O seu navegador não suporta reconhecimento de voz.");
+        return;
+      }
+      const btn = document.getElementById("btn-mic");
+      const recognition = new SpeechRecognition();
+      recognition.lang = "pt-PT";
+      recognition.start();
+      btn.classList.add("ouvindo");
+
+      recognition.onresult = (event) => {
+        const transcricao = event.results[0][0].transcript;
+        document.getElementById("texto-input").value = transcricao;
+        enviarMensagem();
+      };
+      recognition.onend = () => btn.classList.remove("ouvindo");
+    }
+  </script>
+</body>
+  </html>
