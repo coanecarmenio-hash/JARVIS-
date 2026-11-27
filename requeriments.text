@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+websockets
+requests
+edge-tts
+yfinance
+metaapi-cloud-sdk
+langchain
+langchain-google-genai
+langchain-community
+duckduckgo-search
+pydantic
